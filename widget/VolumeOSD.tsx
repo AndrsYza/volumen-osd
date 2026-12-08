@@ -1,19 +1,20 @@
 import app from "ags/gtk4/app"
 import { Astal, Gtk, Gdk } from "ags/gtk4"
-import { createComputed, createEffect, createState } from "gnim"
-import { createPoll, interval, timeout } from "ags/time"
+import { createComputed, createEffect, createState, onCleanup } from "gnim"
+import type { Accessor } from "gnim"
+import { interval, timeout } from "ags/time"
+import { ease, fillHeightFor, isMuted, isRounded, parseLevel, settled } from "./volume-logic"
 
 const WIDTH = 55
 const HEIGHT = 203
+const RADIUS = Math.floor(WIDTH / 2)
 const HIDE_MS = 1500
-const POLL_MS = 250
 const ROUND_THRESHOLD = 0.85
 const ANIM_MS = 16
 const ANIM_SPEED = 0.2
+const ANIM_TOLERANCE = 0.002
 
-export default function VolumeOSD(gdkmonitor: Gdk.Monitor) {
-  const output = createPoll("", POLL_MS, "wpctl get-volume @DEFAULT_AUDIO_SINK@")
-
+export default function VolumeOSD(gdkmonitor: Gdk.Monitor, output: Accessor<string>) {
   const [visible, setVisible] = createState(false)
   let hideTimer: ReturnType<typeof timeout> | null = null
 
@@ -23,11 +24,8 @@ export default function VolumeOSD(gdkmonitor: Gdk.Monitor) {
     hideTimer = timeout(HIDE_MS, () => setVisible(false))
   }
 
-  const level = createComputed(() => {
-    const match = output().match(/Volume:\s*([\d.]+)/)
-    return match ? Math.min(1, Math.max(0, parseFloat(match[1]))) : 0
-  })
-  const muted = createComputed(() => output().includes("[MUTED]"))
+  const level = createComputed(() => parseLevel(output()))
+  const muted = createComputed(() => isMuted(output()))
 
   const [displayLevel, setDisplayLevel] = createState(0)
   let animTimer: ReturnType<typeof interval> | null = null
@@ -37,8 +35,8 @@ export default function VolumeOSD(gdkmonitor: Gdk.Monitor) {
     animTimer?.cancel()
     animTimer = interval(ANIM_MS, () => {
       const current = displayLevel()
-      const next = current + (target - current) * ANIM_SPEED
-      if (Math.abs(target - next) < 0.002) {
+      const next = ease(current, target, ANIM_SPEED)
+      if (settled(next, target, ANIM_TOLERANCE)) {
         setDisplayLevel(target)
         animTimer?.cancel()
         animTimer = null
@@ -46,6 +44,11 @@ export default function VolumeOSD(gdkmonitor: Gdk.Monitor) {
       }
       setDisplayLevel(next)
     })
+  })
+
+  onCleanup(() => {
+    animTimer?.cancel()
+    hideTimer?.cancel()
   })
 
   let seen = false
@@ -60,16 +63,16 @@ export default function VolumeOSD(gdkmonitor: Gdk.Monitor) {
   })
 
   const state = createComputed(() => {
-    if (muted() || level() === 0) return "empty"
+    if (muted() || displayLevel() === 0) return "empty"
     if (level() >= 1) return "max"
     return "normal"
   })
-  const fillHeight = createComputed(() => Math.round(displayLevel() * HEIGHT))
+  const fillHeight = createComputed(() => fillHeightFor(displayLevel(), HEIGHT))
   const iconName = createComputed(() =>
     state() === "empty" ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic",
   )
   const fillClass = createComputed(() =>
-    `fill ${state()}${displayLevel() > ROUND_THRESHOLD ? " rounded" : ""}`,
+    `fill ${state()}${isRounded(displayLevel(), ROUND_THRESHOLD) ? " rounded" : ""}`,
   )
   const iconClass = createComputed(() => `icon ${state()}`)
 
@@ -85,6 +88,7 @@ export default function VolumeOSD(gdkmonitor: Gdk.Monitor) {
       keymode={Astal.Keymode.NONE}
       application={app}
       marginRight={24}
+      css={`--osd-w: ${WIDTH}px; --osd-h: ${HEIGHT}px; --osd-radius: ${RADIUS}px;`}
       widthRequest={WIDTH}
       heightRequest={HEIGHT}
     >

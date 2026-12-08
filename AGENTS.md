@@ -5,9 +5,9 @@ Este archivo complementa el `AGENTS.md` global ubicado en `/home/andrsyza/.confi
 ## Contexto del proyecto
 
 - Stack: AGS + GTK4 + `gnim`, TSX con `jsxImportSource: "ags/gtk4"`.
-- `app.ts` monta `VolumeOSD` en cada monitor. `widget/Bar.tsx` existe pero no se usa.
+- `app.ts` monta `VolumeOSD` en cada monitor con un único sondeo compartido de volumen.
 - Arranque: `./run.sh` (invoca `/home/andrsyza/.local/bin/ags`).
-- Repo Git inicializado en el proyecto (rama `master`, aún sin commits). Las copias `.bak`/`.bak2`/`.bak3` siguen como respaldo histórico; una vez exista un commit, la reversión se hace con `git restore`.
+- Repo Git inicializado en el proyecto (commit raíz `bf56cb0` en `master`). La reversión se hace con `git restore`; no se mantienen copias `.bak`.
 - No hay tests ni script de `build`: la verificación es manual/visual.
 
 ## Problema recurrente: los cambios no se ven
@@ -81,7 +81,7 @@ Python + PIL sobre la columna central de la cápsula (x≈1850 en una pantalla d
 - Relleno claro: `r>180 and g>180 and b>180`.
 - Relleno rojo (estado `max`): `r>90 and r>g*1.4 and r>b*1.4`.
 - Fondo púrpura de la cápsula: `r>35 and b>50 and r>g*1.25`.
-- La cápsula ocupa y≈403..721 (319 px en pantalla). Comparar la altura del relleno contra ese total para detectar desajustes.
+- La cápsula ocupa y≈451..684 (234 px en pantalla). Comparar la altura del relleno contra ese total para detectar desajustes.
 
 ## Estado conocido
 
@@ -89,5 +89,6 @@ Python + PIL sobre la columna central de la cápsula (x≈1850 en una pantalla d
 - Llenado proporcional corregido: `box.fill` lleva `vexpand={false}` y no tiene `overflow` propio, por lo que el icono sigue visible en niveles bajos. Medido sobre 234 px de cápsula: 25%→56 px (0.24), 50%→123 px (0.53), 84%→199 px (0.85), 85%→201 px (0.86), 86%→203 px (0.87), 100%→cápsula completa.
 - Tapa del relleno condicional: plana hasta 85% inclusive (`border-radius: 0 0 27px 27px`) y redondeada por encima (`box.fill.rounded`, `border-radius: 27px`). Verificado: ancho de la tapa de 60 px a 25/50/84/85% y de 12-13 px a 86%/100%. El umbral es `ROUND_THRESHOLD = 0.85` en `widget/VolumeOSD.tsx`.
 - Animación suavizada: `displayLevel` interpola hacia `level()` mediante `interval(ANIM_MS=16)` con `ANIM_SPEED=0.2` (easing exponencial, tolerancia 0.002). `fillHeight` y el modificador `rounded` usan el valor animado, de modo que la tapa cambia cuando el relleno alcanza realmente el 85%. Verificado en el salto 0%→100%: a 0.3 s la altura era de 210 px (0.897) frente a 234 px (1.000) en el estado final.
+- Sondeo centralizado: un único `createPoll` en `app.ts` alimenta todas las instancias de `VolumeOSD`; usa `.catch(() => prev)` para conservar el último nivel válido si `wpctl` falla. `state` usa `displayLevel()` para `empty`, de modo que la bajada a 0% también se anima.
 - Arranque en el boot: niri lanza `run.sh` con un PATH mínimo que no incluye `node` (vive en `~/.nvm/versions/node/*/bin`). `run.sh` incorpora ese directorio al PATH; sin él falla el plugin `sass` con `env: 'node': No such file or directory` / `[plugin sass] exit status 127` y no queda proceso `gjs`. Síntoma: el OSD no aparece tras iniciar el sistema.
-- Copias de seguridad disponibles: `widget/VolumeOSD.tsx.bak` y `style.scss.bak` (históricas, 78×290); `widget/VolumeOSD.tsx.bak2` y `style.scss.bak2` (previos al cambio del 85%); `widget/VolumeOSD.tsx.bak3` (previo al suavizado).
+- Copias `.bak` retiradas del repo: el historial Git (commit raíz `bf56cb0`) es la única fuente de reversión.
